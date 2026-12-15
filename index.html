@@ -376,8 +376,8 @@
         <h2 class="login-title">Maintenance Management System</h2>
         <p class="login-subtitle">Select a module</p>
         <div class="module-grid"><button type="button" onclick="openFinder()">Asset Finder<small>Available</small></button>
-<button type="button" disabled>Asset Survey<small>Coming soon</small></button>
-<button type="button" disabled>Scan QR<small>Coming soon</small></button>
+<button id="surveyButton" type="button" disabled onclick="openSurvey(false)">Asset Survey<small>Survey registration</small></button>
+<button id="scanButton" type="button" disabled onclick="openSurvey(true)">Scan QR<small>Scan or search asset ID</small></button>
 <button type="button" disabled>Asset Register<small>Coming soon</small></button>
 <button id="qrModuleButton" type="button" disabled onclick="openQRModule()">QR Sticker Management<small id="qrModuleStatus">Checking access</small></button>
 <button type="button" disabled>Survey Approval<small>Coming soon</small></button>
@@ -399,7 +399,7 @@
 <div class="qr-controls"><button onclick="qrLoad(Math.max(0,qrPage-1))">Previous</button><button onclick="qrLoad(qrPage+1)">Next</button><button onclick="qrPreviewSelected()">Preview selected</button></div><p id="qrPageLabel"></p>
 <div id="qrPreview"></div><button id="qrPrint" disabled onclick="qrPrintSelected()">Print previewed stickers</button><button id="qrConfirm" disabled onclick="qrConfirmPrinted()">Confirm successful printing</button>
 </div></section>
-      <section id="finderSection" hidden>
+      <section id="surveySection" hidden><button type="button" class="back-btn" onclick="openDashboard()">← Dashboard</button><div class="box"><h2>Asset Survey / QR Lookup</h2><label for="svUid">Asset ID</label><input id="svUid" placeholder="ASD-HS-CLSR-001" autocomplete="off"><button type="button" onclick="svLookup()">Find Asset ID</button><button type="button" onclick="svCamera()">Scan QR with camera</button><button type="button" onclick="svStop()">Stop camera</button><div id="svReader"></div><p id="svMessage" role="status"></p><div id="svDetails"></div><form id="svForm" hidden><label for="svBuilding">Building (from sticker)</label><input id="svBuilding" readonly><label for="svFloor">Floor</label><select id="svFloor" required></select><label for="svLocation">Room / Location</label><select id="svLocation" required></select><label for="svPosition">Asset position</label><input id="svPosition" required placeholder="Main Door / Light 01"><label for="svCondition">Condition</label><select id="svCondition" required><option value="unknown">Unknown</option><option value="good">Good</option><option value="fair">Fair</option><option value="poor">Poor</option><option value="not_working">Not working</option></select><label for="svBrand">Brand</label><input id="svBrand"><label for="svModel">Model</label><input id="svModel"><label for="svSerial">Manufacturer serial number</label><input id="svSerial"><label for="svInstall">Installation date (if known)</label><input id="svInstall" type="date"><label for="svWarranty">Warranty expiry (if known)</label><input id="svWarranty" type="date"><label for="svNotes">Specifications / survey notes</label><textarea id="svNotes" rows="3"></textarea><label for="svPhoto">Asset photo (optional)</label><input id="svPhoto" type="file" accept="image/*"><button id="svSubmit" type="submit">Submit survey</button></form></div></section><section id="finderSection" hidden>
       <button type="button" class="back-btn" onclick="openDashboard()">← Dashboard</button>
       <div class="box">
 
@@ -439,6 +439,7 @@
 
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+<script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
 <script>
 
 const SUPABASE_URL =
@@ -747,6 +748,7 @@ async function validateSession() {
 
 
 function showLogin() {
+  svClose();
   qrRole = null; qrSetAccess(); qrResetPreview();
 
   document.getElementById("loginSection").style.display =
@@ -789,11 +791,13 @@ async function showApp() {
 }
 
 function openDashboard() {
+  svClose();
   document.getElementById("qrSection").hidden = true;
   document.getElementById("dashboardSection").hidden = false;
   document.getElementById("finderSection").hidden = true;
 }
 async function openFinder() {
+  svClose();
   document.getElementById("qrSection").hidden = true;
   document.getElementById("dashboardSection").hidden = true;
   document.getElementById("finderSection").hidden = false;
@@ -1156,7 +1160,7 @@ async function initializeApp() {
 
 let qrRole=null, qrPage=0, qrRows=[], qrPreviewIds=[], qrPrintedIds=[], qrBusy=false, qrLoadVersion=0;
 const qel=id=>document.getElementById(id);
-function qrSetAccess(){const ok=['admin','supervisor'].includes(qrRole);qel('qrModuleButton').disabled=!ok;qel('qrModuleStatus').textContent=ok?'Available':'Restricted access';}
+function qrSetAccess(){for(const id of ['surveyButton','scanButton'])qel(id).disabled=!['admin','supervisor','technician'].includes(qrRole);const ok=['admin','supervisor'].includes(qrRole);qel('qrModuleButton').disabled=!ok;qel('qrModuleStatus').textContent=ok?'Available':'Restricted access';}
 function qrMsg(t){qel('qrMessage').textContent=t;}
 function qrResetPreview(){qrPreviewIds=[];qrPrintedIds=[];qel('qrPreview').replaceChildren();qel('qrPrint').disabled=true;qel('qrConfirm').disabled=true;}
 async function qrApi(path,options={}){const r=await authorizedFetch(SUPABASE_URL+'/rest/v1/'+path,options);if(!r.ok){let e=await r.json().catch(()=>({}));throw Error(e.message||'Request failed');}return r;}
@@ -1172,6 +1176,18 @@ function qrPrintSelected(){if(!qrPreviewIds.length)return;const area=document.cr
 async function qrConfirmPrinted(){if(qrBusy||!qrPrintedIds.length||!confirm('Confirm these stickers printed successfully?'))return;qrBusy=true;qel('qrConfirm').disabled=true;try{const ids=[...qrPrintedIds];const rows=await qrRpc('hsms_mark_tags_printed',{p_asset_uids:ids});await qrLoad(qrPage);qrMsg('Print record updated for '+rows.length+' of '+ids.length+' stickers.');}catch(e){qrMsg(e.message+' — refresh before retrying to avoid double counting.');qrResetPreview();}finally{qrBusy=false;}}
 for(const id of ['qrBuilding','qrCategory','qrFilter'])qel(id).addEventListener('change',()=>qrLoad(0));
 
+let svTag=null,svLocations=[],svScanner=null,svVersion=0,svBusy=false,svExisting=null;
+const svMsg=t=>qel('svMessage').textContent=t;
+async function svStop(){const scanner=svScanner;svScanner=null;if(scanner){try{await scanner.stop();}catch(e){}try{scanner.clear();}catch(e){}}}
+function svClose(){svVersion++;svStop();qel('surveySection').hidden=true;qel('svForm').hidden=true;svTag=null;svExisting=null;}
+function openSurvey(scan){if(!['admin','supervisor','technician'].includes(qrRole))return;svClose();qel('dashboardSection').hidden=true;qel('finderSection').hidden=true;qel('qrSection').hidden=true;qel('surveySection').hidden=false;qel('svUid').value='';qel('svDetails').replaceChildren();svMsg('Scan a printed sticker or enter its ID.');if(scan)svCamera();}
+async function svCamera(){if(svScanner||svBusy)return;if(typeof Html5Qrcode==='undefined'){svMsg('Scanner unavailable. Enter ID manually.');return;}const scanner=new Html5Qrcode('svReader');svScanner=scanner;try{await scanner.start({facingMode:'environment'},{fps:10,qrbox:220},async decoded=>{if(svScanner!==scanner)return;await svStop();qel('svUid').value=decoded;svLookup();},()=>{});if(svScanner!==scanner){try{await scanner.stop();scanner.clear();}catch(e){}}}catch(e){if(svScanner===scanner)svScanner=null;svMsg('Camera unavailable. Enter ID manually.');}}
+function svShowDetails(data){const root=qel('svDetails');root.replaceChildren();for(const [k,v] of Object.entries(data)){const p=document.createElement('p');p.textContent=k+': '+(v??'—');root.append(p);}}
+async function svLookup(){if(svBusy)return;const version=++svVersion;svTag=null;svExisting=null;qel('svForm').hidden=true;qel('svForm').reset();qel('svDetails').replaceChildren();const uid=qel('svUid').value.trim().toUpperCase();if(!/^ASD-[A-Z0-9-]+$/.test(uid)){svMsg('Enter a valid ASD Asset ID.');return;}svMsg('Checking sticker…');try{const tags=await (await qrApi('hsms_asset_tags?select=*&asset_uid=eq.'+encodeURIComponent(uid))).json();if(version!==svVersion)return;const tag=tags[0];if(!tag)throw Error('Sticker not found');let existing=null;if(['registered','verified'].includes(tag.tag_status)){const rows=await (await qrApi('hsms_asset_register?select=*&tag_id=eq.'+tag.id)).json();existing=rows[0];if(version!==svVersion)return;if(!existing)throw Error('Asset details unavailable');svShowDetails({'Asset ID':uid,'Status':existing.approval_status,'Position':existing.asset_position,'Brand':existing.brand,'Model':existing.model,'Condition':existing.asset_condition,'Verification notes':existing.verification_notes});if(existing.approval_status!=='rejected'){svMsg('Already registered. No new entry required.');return;}}else if(tag.tag_status!=='printed')throw Error('Sticker must be printed and confirmed before survey');const [b,l]=await Promise.all([qrApi('hsms_buildings?select=building_code&id=eq.'+tag.building_id),qrApi('hsms_locations?select=id,location_code,location_name,floor_code&building_id=eq.'+tag.building_id+'&is_active=eq.true&approval_status=in.(pending,approved)&order=location_code&limit=1000')]);const buildings=await b.json(),locations=await l.json();if(version!==svVersion)return;svTag=tag;svExisting=existing;svLocations=locations;qel('svBuilding').value=buildings[0]?.building_code||'';qel('svFloor').replaceChildren(new Option('Select floor',''));for(const f of [...new Set(locations.map(x=>x.floor_code))].sort())qel('svFloor').add(new Option(f,f));if(existing){const loc=locations.find(x=>x.id===existing.location_id);qel('svFloor').value=loc?.floor_code||'';for(const [id,key] of Object.entries({svPosition:'asset_position',svCondition:'asset_condition',svBrand:'brand',svModel:'model',svSerial:'manufacturer_serial_number',svInstall:'installation_date',svWarranty:'warranty_expiry_date',svNotes:'survey_notes'}))qel(id).value=existing[key]??'';}svRooms();if(existing)qel('svLocation').value=existing.location_id;qel('svForm').hidden=false;svMsg(existing?'Correct rejected survey and resubmit.':'Printed sticker ready for survey.');}catch(e){if(version===svVersion)svMsg(e.message);}}
+function svRooms(){qel('svLocation').replaceChildren(new Option('Select location',''));for(const l of svLocations.filter(x=>x.floor_code===qel('svFloor').value))qel('svLocation').add(new Option(l.location_code+' – '+l.location_name,l.id));}
+qel('svFloor').addEventListener('change',svRooms);qel('svUid').addEventListener('input',()=>{svVersion++;svTag=null;qel('svForm').hidden=true;qel('svDetails').replaceChildren();});
+async function svUpload(file){const user=await authorizedFetch(SUPABASE_URL+'/auth/v1/user');if(!user.ok)throw Error('Cannot verify photo owner');const u=await user.json();const bitmap=await createImageBitmap(file);const scale=Math.min(1,1280/Math.max(bitmap.width,bitmap.height));const canvas=document.createElement('canvas');canvas.width=Math.max(1,Math.round(bitmap.width*scale));canvas.height=Math.max(1,Math.round(bitmap.height*scale));canvas.getContext('2d').drawImage(bitmap,0,0,canvas.width,canvas.height);bitmap.close();const blob=await new Promise(resolve=>canvas.toBlob(resolve,'image/jpeg',0.72));if(!blob||blob.size>2097152)throw Error('Photo compression failed');const path=u.id+'/'+crypto.randomUUID()+'.jpg';const r=await authorizedFetch(SUPABASE_URL+'/storage/v1/object/hsms-asset-photos/'+path,{method:'POST',headers:{'Content-Type':'image/jpeg'},body:blob});if(!r.ok)throw Error('Photo upload failed');return path;}
+qel('svForm').addEventListener('submit',async e=>{e.preventDefault();if(svBusy||!svTag)return;const tag=svTag,existing=svExisting,version=svVersion;const val=id=>qel(id).value.trim()||null;const body={p_location_id:val('svLocation'),p_asset_position:val('svPosition'),p_asset_condition:val('svCondition'),p_brand:val('svBrand'),p_model:val('svModel'),p_serial_number:val('svSerial'),p_installation_date:val('svInstall'),p_warranty_expiry_date:val('svWarranty'),p_survey_notes:val('svNotes'),p_specifications:existing?.specifications||{}};if(existing)body.p_asset_id=existing.id;else body.p_asset_uid=tag.asset_uid;const file=qel('svPhoto').files[0];svBusy=true;qel('svSubmit').disabled=true;try{if(file)body.p_photo_path=await svUpload(file);if(version!==svVersion)throw Error('Survey changed; submission cancelled');await qrRpc(existing?'hsms_resubmit_asset':'hsms_register_asset',body);qel('svForm').hidden=true;svTag=null;svMsg('Survey submitted. Pending supervisor verification.');}catch(e){svMsg(e.message+' — check sticker status before retrying.');}finally{svBusy=false;qel('svSubmit').disabled=false;}});
 initializeApp();
 
 </script>
