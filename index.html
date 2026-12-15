@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
 
-  <title>ASD Asset Finder</title>
+  <title>ASD Hard Services</title>
 
   <link rel="manifest" href="manifest.json">
   <meta name="theme-color" content="#123a63">
@@ -12,7 +12,6 @@
   <link rel="apple-touch-icon" href="ASD%20MEP%20Asset%20Finder%20App%20Icon.png">
 
   <style>
-    <style>
   * {
     box-sizing: border-box;
   }
@@ -250,14 +249,20 @@
       padding: 20px;
     }
   }
+
+  .module-grid {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-top:18px}
+  .module-grid button {text-align:left;min-height:88px;padding:14px;background:#fff;color:#123f69;border:1px solid #dbe4ee;box-shadow:0 2px 6px #123f6910}
+  .module-grid button:disabled {color:#64748b;background:#f5f7fa;cursor:default;box-shadow:none}
+  .module-grid small {display:block;font-weight:400;margin-top:7px;font-size:12px}
+  .back-btn {margin-bottom:14px;width:auto;padding:10px 16px}
+  #roleLabel {font-size:13px;color:#123f69;margin-top:5px;font-weight:bold}
+  @media(max-width:360px){.module-grid{grid-template-columns:1fr}}
 </style>
-      </style>
 </head>
 
 <body>
 
   <div class="header">
-   <div class="header">
 
   <div class="brand-row">
 
@@ -266,7 +271,7 @@
     </div>
 
     <div class="header-title">
-      <h1>ASD Asset Finder</h1>
+      <h1>ASD Hard Services</h1>
       <p>American School of Doha</p>
     </div>
 
@@ -277,7 +282,6 @@
   </div>
 
 </div>
-  </div>
 
   <div class="container">
 
@@ -359,7 +363,7 @@
 
       <div class="app-toolbar">
 
-        <div id="loggedUser" class="logged-user"></div>
+        <div><div id="loggedUser" class="logged-user"></div><div id="roleLabel"></div></div>
 
         <button class="logout-btn" onclick="logout()">
           Logout
@@ -367,6 +371,24 @@
 
       </div>
 
+      <section id="dashboardSection" class="box">
+        <h2 class="login-title">Maintenance Management System</h2>
+        <p class="login-subtitle">Select a module</p>
+        <div class="module-grid"><button type="button" onclick="openFinder()">Asset Finder<small>Available</small></button>
+<button type="button" disabled>Asset Survey<small>Coming soon</small></button>
+<button type="button" disabled>Scan QR<small>Coming soon</small></button>
+<button type="button" disabled>Asset Register<small>Coming soon</small></button>
+<button type="button" disabled>QR Sticker Management<small>Coming soon</small></button>
+<button type="button" disabled>Survey Approval<small>Coming soon</small></button>
+<button type="button" disabled>Complaints<small>Coming soon</small></button>
+<button type="button" disabled>Inventory<small>Coming soon</small></button>
+<button type="button" disabled>PPM<small>Coming soon</small></button>
+<button type="button" disabled>Reports<small>Coming soon</small></button>
+<button type="button" disabled>User Management<small>Coming soon</small></button>
+<button type="button" disabled>Settings<small>Coming soon</small></button></div>
+      </section>
+      <section id="finderSection" hidden>
+      <button type="button" class="back-btn" onclick="openDashboard()">← Dashboard</button>
       <div class="box">
 
         <label for="category">Category</label>
@@ -393,6 +415,7 @@
       <div id="message"></div>
 
       <div id="results"></div>
+      </section>
 
     </div>
 
@@ -551,8 +574,7 @@ async function setInvitedUserPassword() {
   }
 
   const accessToken =
-    currentSession?.access_token ||
-    localStorage.getItem("access_token");
+    getAccessToken();
 
   if (!accessToken) {
     message.className = "error";
@@ -590,6 +612,7 @@ async function setInvitedUserPassword() {
       );
     }
 
+    if (data.email) localStorage.setItem("asd_user_email", data.email);
     message.className = "success";
     message.textContent = "Password created successfully.";
 
@@ -717,6 +740,7 @@ function showLogin() {
 
   document.getElementById("appSection").style.display =
     "none";
+  document.getElementById("setPasswordSection").style.display = "none";
 }
 
 
@@ -734,6 +758,29 @@ async function showApp() {
   document.getElementById("loggedUser").textContent =
     email ? "Signed in: " + email : "";
 
+  document.getElementById("setPasswordSection").style.display = "none";
+  openDashboard();
+  const roleLabel = document.getElementById("roleLabel");
+  roleLabel.textContent = "Checking role…";
+  try {
+    const response = await authorizedFetch(`${SUPABASE_URL}/rest/v1/rpc/hsms_current_role`, {
+      method: "POST", headers: {"Content-Type":"application/json"}, body: "{}"
+    });
+    if (!response.ok) throw new Error("Role unavailable");
+    const role = await response.json();
+    roleLabel.textContent = role ? "Role: " + String(role).toUpperCase() : "Legacy Asset Finder access";
+  } catch (error) { roleLabel.textContent = "HSMS role unavailable"; }
+}
+
+function openDashboard() {
+  document.getElementById("dashboardSection").hidden = false;
+  document.getElementById("finderSection").hidden = true;
+}
+async function openFinder() {
+  document.getElementById("dashboardSection").hidden = true;
+  document.getElementById("finderSection").hidden = false;
+  document.getElementById("message").textContent = "";
+  document.getElementById("results").replaceChildren();
   await loadCategories();
 }
 
@@ -1055,22 +1102,9 @@ async function initializeApp() {
 
   if (inviteAccessToken) {
 
-    localStorage.setItem(
-      "access_token",
-      inviteAccessToken
-    );
-
-    if (inviteRefreshToken) {
-      localStorage.setItem(
-        "refresh_token",
-        inviteRefreshToken
-      );
-    }
-
-    currentSession = {
-      access_token: inviteAccessToken,
-      refresh_token: inviteRefreshToken
-    };
+    clearSession();
+    localStorage.setItem("asd_access_token", inviteAccessToken);
+    if (inviteRefreshToken) localStorage.setItem("asd_refresh_token", inviteRefreshToken);
 
     // Remove tokens from browser address bar
     window.history.replaceState(
