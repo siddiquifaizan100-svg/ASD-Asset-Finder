@@ -255,6 +255,7 @@
   .module-grid button:disabled {color:#64748b;background:#f5f7fa;cursor:default;box-shadow:none}
   .module-grid small {display:block;font-weight:400;margin-top:7px;font-size:12px}
   .back-btn {margin-bottom:14px;width:auto;padding:10px 16px}
+  .qr-controls {display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px} .qr-table {overflow:auto} .qr-table table {width:100%;border-collapse:collapse} .qr-table td,.qr-table th {padding:8px;border-bottom:1px solid #ddd;text-align:left} .qr-table input {width:auto} #qrPreview {display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:8px} .qr-label {border:1px solid #aaa;padding:8px;text-align:center;break-inside:avoid;color:#000;background:#fff;font-size:12px} .qr-label img,.qr-label canvas {margin:5px auto;display:block} #qrPrintArea {display:none} @media print {body.qr-printing > *:not(#qrPrintArea) {display:none!important} body.qr-printing #qrPrintArea {display:grid!important;grid-template-columns:repeat(3,1fr);gap:3mm} body.qr-printing .qr-label {padding:2mm;min-height:32mm} }
   #roleLabel {font-size:13px;color:#123f69;margin-top:5px;font-weight:bold}
   @media(max-width:360px){.module-grid{grid-template-columns:1fr}}
 </style>
@@ -378,7 +379,7 @@
 <button type="button" disabled>Asset Survey<small>Coming soon</small></button>
 <button type="button" disabled>Scan QR<small>Coming soon</small></button>
 <button type="button" disabled>Asset Register<small>Coming soon</small></button>
-<button type="button" disabled>QR Sticker Management<small>Coming soon</small></button>
+<button id="qrModuleButton" type="button" disabled onclick="openQRModule()">QR Sticker Management<small id="qrModuleStatus">Checking access</small></button>
 <button type="button" disabled>Survey Approval<small>Coming soon</small></button>
 <button type="button" disabled>Complaints<small>Coming soon</small></button>
 <button type="button" disabled>Inventory<small>Coming soon</small></button>
@@ -387,6 +388,17 @@
 <button type="button" disabled>User Management<small>Coming soon</small></button>
 <button type="button" disabled>Settings<small>Coming soon</small></button></div>
       </section>
+<section id="qrSection" hidden>
+<button type="button" class="back-btn" onclick="openDashboard()">← Dashboard</button>
+<div class="box"><h2>QR Sticker Management</h2><p>Generate permanent IDs, select stickers and print.</p>
+<div class="qr-controls"><div><label for="qrBuilding">Building</label><select id="qrBuilding"></select></div><div><label for="qrCategory">Asset category</label><select id="qrCategory"></select></div><div><label for="qrQuantity">Quantity (1–500)</label><input id="qrQuantity" type="number" min="1" max="500" value="10"></div></div>
+<button id="qrGenerate" onclick="qrGenerate()">Generate Asset IDs</button>
+<p id="qrMessage" role="status"></p><p id="qrCounts"></p>
+<div class="qr-controls"><div><label for="qrFilter">Sticker status</label><select id="qrFilter"><option value="">All statuses</option><option>generated</option><option>printed</option><option>registered</option><option>verified</option><option>retired</option><option>void</option></select></div><div><label>Page</label><button onclick="qrLoad(0)">Refresh list</button></div></div>
+<div class="qr-table"><table><thead><tr><th><input type="checkbox" id="qrSelectAll" aria-label="Select page" onchange="qrSelectPage(this.checked)"></th><th>Asset ID</th><th>Status</th><th>Print count</th></tr></thead><tbody id="qrRows"></tbody></table></div>
+<div class="qr-controls"><button onclick="qrLoad(Math.max(0,qrPage-1))">Previous</button><button onclick="qrLoad(qrPage+1)">Next</button><button onclick="qrPreviewSelected()">Preview selected</button></div><p id="qrPageLabel"></p>
+<div id="qrPreview"></div><button id="qrPrint" disabled onclick="qrPrintSelected()">Print previewed stickers</button><button id="qrConfirm" disabled onclick="qrConfirmPrinted()">Confirm successful printing</button>
+</div></section>
       <section id="finderSection" hidden>
       <button type="button" class="back-btn" onclick="openDashboard()">← Dashboard</button>
       <div class="box">
@@ -426,6 +438,7 @@
   </div>
 
 
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
 <script>
 
 const SUPABASE_URL =
@@ -734,6 +747,7 @@ async function validateSession() {
 
 
 function showLogin() {
+  qrRole = null; qrSetAccess(); qrResetPreview();
 
   document.getElementById("loginSection").style.display =
     "block";
@@ -759,6 +773,7 @@ async function showApp() {
     email ? "Signed in: " + email : "";
 
   document.getElementById("setPasswordSection").style.display = "none";
+  qrRole = null; qrSetAccess();
   openDashboard();
   const roleLabel = document.getElementById("roleLabel");
   roleLabel.textContent = "Checking role…";
@@ -768,15 +783,18 @@ async function showApp() {
     });
     if (!response.ok) throw new Error("Role unavailable");
     const role = await response.json();
+    qrRole = role; qrSetAccess();
     roleLabel.textContent = role ? "Role: " + String(role).toUpperCase() : "Legacy Asset Finder access";
   } catch (error) { roleLabel.textContent = "HSMS role unavailable"; }
 }
 
 function openDashboard() {
+  document.getElementById("qrSection").hidden = true;
   document.getElementById("dashboardSection").hidden = false;
   document.getElementById("finderSection").hidden = true;
 }
 async function openFinder() {
+  document.getElementById("qrSection").hidden = true;
   document.getElementById("dashboardSection").hidden = true;
   document.getElementById("finderSection").hidden = false;
   document.getElementById("message").textContent = "";
@@ -1134,6 +1152,25 @@ async function initializeApp() {
   }
 }
 
+
+
+let qrRole=null, qrPage=0, qrRows=[], qrPreviewIds=[], qrPrintedIds=[], qrBusy=false, qrLoadVersion=0;
+const qel=id=>document.getElementById(id);
+function qrSetAccess(){const ok=['admin','supervisor'].includes(qrRole);qel('qrModuleButton').disabled=!ok;qel('qrModuleStatus').textContent=ok?'Available':'Restricted access';}
+function qrMsg(t){qel('qrMessage').textContent=t;}
+function qrResetPreview(){qrPreviewIds=[];qrPrintedIds=[];qel('qrPreview').replaceChildren();qel('qrPrint').disabled=true;qel('qrConfirm').disabled=true;}
+async function qrApi(path,options={}){const r=await authorizedFetch(SUPABASE_URL+'/rest/v1/'+path,options);if(!r.ok){let e=await r.json().catch(()=>({}));throw Error(e.message||'Request failed');}return r;}
+async function qrRpc(name,body){return (await qrApi('rpc/'+name,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})).json();}
+async function openQRModule(){if(!['admin','supervisor'].includes(qrRole))return; qel('dashboardSection').hidden=true;qel('finderSection').hidden=true;qel('qrSection').hidden=false;qrResetPreview();qrMsg('Loading master data…');try{const [b,c]=await Promise.all([qrApi('hsms_buildings?select=id,building_code&is_active=eq.true&order=building_code'),qrApi('hsms_asset_categories?select=*&is_active=eq.true&order=asset_code')]);for(const [id,rows,code] of [['qrBuilding',await b.json(),'building_code'],['qrCategory',await c.json(),'asset_code']]){qel(id).replaceChildren();for(const row of rows){const o=new Option(row[code]+(code==='asset_code'&& (row.asset_name||row.asset_type||row.asset_type_name)?' – '+(row.asset_name||row.asset_type||row.asset_type_name):''),row.id);o.dataset.code=row[code];qel(id).add(o);}}await qrLoad(0);}catch(e){qrMsg(e.message);}}
+function qrScope(){const b=qel('qrBuilding').value,c=qel('qrCategory').value;if(!b||!c)throw Error('Select building and asset category');return 'building_id=eq.'+encodeURIComponent(b)+'&asset_category_id=eq.'+encodeURIComponent(c);}
+async function qrCount(scope,extra=''){const r=await qrApi('hsms_asset_tags?select=id&'+scope+extra,{method:'HEAD',headers:{Prefer:'count=exact'}});return r.headers.get('content-range')?.split('/').pop()||'Unknown';}
+async function qrLoad(page=0){const version=++qrLoadVersion;qrResetPreview();qel('qrRows').replaceChildren();qel('qrSelectAll').checked=false;qrRows=[];try{const scope=qrScope(),status=qel('qrFilter').value;const [r,total,registered]=await Promise.all([qrApi('hsms_asset_tags?select=asset_uid,tag_status,print_count&'+scope+(status?'&tag_status=eq.'+status:'')+'&order=serial_number.asc&limit=100&offset='+page*100,{headers:{Prefer:'count=exact'}}),qrCount(scope),qrCount(scope,'&tag_status=in.(registered,verified)')]);const rows=await r.json();if(version!==qrLoadVersion)return;qrRows=rows;qrPage=page;const filtered=r.headers.get('content-range')?.split('/').pop()||'?';qel('qrCounts').textContent='Allocated IDs: '+total+' | Registered/verified tags: '+registered+' (selected building and category)';qel('qrPageLabel').textContent='Page '+(page+1)+' • '+rows.length+' rows • '+filtered+' matching';for(const row of rows){const tr=document.createElement('tr'),td=document.createElement('td'),cb=document.createElement('input');cb.type='checkbox';cb.value=row.asset_uid;cb.disabled=!['generated','printed','registered','verified'].includes(row.tag_status);cb.setAttribute('aria-label',row.asset_uid);cb.onchange=qrResetPreview;td.append(cb);tr.append(td);for(const v of [row.asset_uid,row.tag_status,row.print_count]){const cell=document.createElement('td');cell.textContent=v;tr.append(cell);}qel('qrRows').append(tr);}qrMsg('Ready');}catch(e){if(version===qrLoadVersion)qrMsg(e.message);}}
+function qrSelectPage(checked){qrResetPreview();qel('qrRows').querySelectorAll('input:not(:disabled)').forEach(c=>c.checked=checked);}
+async function qrGenerate(){if(qrBusy)return;const n=Number(qel('qrQuantity').value),b=qel('qrBuilding').selectedOptions[0],c=qel('qrCategory').selectedOptions[0];if(!b||!c||!Number.isInteger(n)||n<1||n>500){qrMsg('Select building, category and quantity 1–500');return;}if(!confirm('Allocate '+n+' permanent IDs for '+b.dataset.code+' / '+c.dataset.code+'?'))return;qrBusy=true;qel('qrGenerate').disabled=true;try{const rows=await qrRpc('hsms_generate_asset_tags',{p_building_code:b.dataset.code,p_asset_code:c.dataset.code,p_quantity:n});qel('qrFilter').value='generated';await qrLoad(0);qrMsg('Generated '+rows.length+' IDs: '+rows[0]?.generated_asset_uid+' to '+rows.at(-1)?.generated_asset_uid);}catch(e){qrMsg(e.message+' — refresh list before retrying.');}finally{qrBusy=false;qel('qrGenerate').disabled=false;}}
+function qrPreviewSelected(){qrResetPreview();if(typeof QRCode==='undefined'){qrMsg('QR library unavailable. Reload with internet connection.');return;}const ids=Array.from(qel('qrRows').querySelectorAll('input:checked:not(:disabled)'),c=>c.value);if(!ids.length){qrMsg('Select stickers first');return;}try{for(const id of ids){const label=document.createElement('div');label.className='qr-label';const h=document.createElement('strong');h.textContent='ASD HARD SERVICES';const code=document.createElement('div');const text=document.createElement('strong');text.textContent=id;label.append(h,code,text);qel('qrPreview').append(label);new QRCode(code,{text:id,width:112,height:112,correctLevel:QRCode.CorrectLevel.M});}qrPreviewIds=ids;qel('qrPrint').disabled=false;qrMsg(ids.length+' stickers ready');}catch(e){qrResetPreview();qrMsg(e.message);}}
+function qrPrintSelected(){if(!qrPreviewIds.length)return;const area=document.createElement('div');area.id='qrPrintArea';for(const label of qel('qrPreview').children){const copy=label.cloneNode(true);const source=label.querySelector('canvas');if(source){const img=document.createElement('img');img.src=source.toDataURL();img.width=112;img.height=112;const target=copy.querySelector('canvas');if(target)target.parentNode.replaceChildren(img);}area.append(copy);}document.body.append(area);document.body.classList.add('qr-printing');try{window.print();qrPrintedIds=[...qrPreviewIds];qel('qrConfirm').disabled=false;qrMsg('Confirm only if physical printing succeeded.');}finally{document.body.classList.remove('qr-printing');area.remove();}}
+async function qrConfirmPrinted(){if(qrBusy||!qrPrintedIds.length||!confirm('Confirm these stickers printed successfully?'))return;qrBusy=true;qel('qrConfirm').disabled=true;try{const ids=[...qrPrintedIds];const rows=await qrRpc('hsms_mark_tags_printed',{p_asset_uids:ids});await qrLoad(qrPage);qrMsg('Print record updated for '+rows.length+' of '+ids.length+' stickers.');}catch(e){qrMsg(e.message+' — refresh before retrying to avoid double counting.');qrResetPreview();}finally{qrBusy=false;}}
+for(const id of ['qrBuilding','qrCategory','qrFilter'])qel(id).addEventListener('change',()=>qrLoad(0));
 
 initializeApp();
 
