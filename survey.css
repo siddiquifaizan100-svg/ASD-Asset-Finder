@@ -1,0 +1,218 @@
+[hidden] {
+  display: none !important;
+}
+body {
+  line-height: 1.45;
+  color: #19344b;
+  background: #eff4f7;
+}
+button {
+  min-height: 46px;
+  margin: 4px 0;
+  line-height: 1.25;
+  touch-action: manipulation;
+}
+button:disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+button:focus-visible,
+textarea:focus-visible,
+select:focus-visible,
+input:focus-visible {
+  outline: 3px solid #099d98;
+  outline-offset: 2px;
+}
+button:active:not(:disabled) {
+  transform: translateY(1px);
+}
+h2,
+h3 {
+  color: #10385b;
+  line-height: 1.25;
+  margin: 6px 0 16px;
+}
+#appSection,
+article,
+.box,
+.app-toolbar > div {
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+.module-grid button:enabled:hover {
+  background: #e4f5f3;
+}
+.module-grid button:disabled {
+  display: none;
+}
+.module-grid #scanButton:enabled,
+.module-grid #surveyButton:enabled,
+#svSubmit,
+#nextScan,
+#qrConfirm:enabled {
+  background: #006862;
+  color: white;
+}
+.module-grid #scanButton {
+  order: -2;
+}
+.module-grid #surveyButton {
+  order: -1;
+}
+button.back-btn,
+#reviewTools button,
+#svForm button:not(#svSubmit),
+#surveySection .box > button:not(#nextScan) {
+  background: #e4eff6;
+  color: #123f69;
+}
+#reviewTools {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 16px;
+}
+#reviewTools > * {
+  flex: 1 1 140px;
+}
+article {
+  border: 1px solid #d2e1eb;
+  border-radius: 12px;
+  padding: 16px;
+  margin: 16px 0;
+  background: white;
+}
+article p,
+#svDetails p {
+  margin: 6px 0;
+}
+article img,
+#photoPreview {
+  max-width: 100%;
+  max-height: 400px;
+  display: block;
+  margin: 12px auto;
+}
+article button {
+  margin-top: 10px;
+}
+article input[type="checkbox"] {
+  float: right;
+}
+input[type="checkbox"] {
+  width: 23px;
+  height: 23px;
+  margin: 0;
+  accent-color: #006862;
+}
+[role="status"]:not(:empty),
+[role="alert"]:not(:empty) {
+  padding: 12px;
+  background: #e5f5f2;
+  border-left: 4px solid #007770;
+  border-radius: 6px;
+}
+[role="alert"]:not(:empty) {
+  background: #fff1ec;
+  border-color: #b94516;
+}
+#svDetails:not(:empty) {
+  padding: 12px 0;
+  border-bottom: 1px solid #c7d6df;
+  margin-bottom: 16px;
+}
+fieldset {
+  min-width: 0;
+  border: 1px solid #c7d6df;
+  border-radius: 12px;
+  margin: 0 0 16px;
+}
+legend {
+  font-weight: bold;
+}
+textarea,
+select,
+input {
+  font-family: inherit;
+  min-width: 0;
+  max-width: 100%;
+  color: inherit;
+}
+textarea {
+  width: 100%;
+  padding: 12px;
+  border: 1px solid #cbd5e1;
+  border-radius: 10px;
+  font-size: 16px;
+  margin-bottom: 16px;
+}
+dialog {
+  width: min(460px, 94vw);
+  border: 0;
+  border-radius: 16px;
+  color: inherit;
+  padding: 20px;
+  overflow-wrap: anywhere;
+}
+dialog::backdrop {
+  background: #0c2e4ebb;
+}
+#svReader {
+  width: 100%;
+  overflow: hidden;
+}
+#svReader video {
+  max-width: 100%;
+}
+.qr-label img,
+.qr-label canvas {
+  width: 112px;
+  height: 112px;
+  margin: 12px auto;
+  image-rendering: pixelated;
+}
+.qr-controls > * {
+  min-width: 0;
+}
+#qrSection .qr-table {
+  margin-block: 16px;
+}
+#qrSection td {
+  overflow-wrap: normal;
+}
+@media (max-width: 600px) {
+  .container {
+    padding: 0 10px;
+    margin: 12px auto;
+  }
+  .box {
+    padding: 16px;
+  }
+  .header {
+    padding: 12px;
+  }
+  .header-title h1 {
+    font-size: 19px;
+  }
+  .app-toolbar {
+    flex-wrap: wrap;
+  }
+  .app-toolbar > div {
+    flex: 1 1 125px;
+  }
+  #appSection article {
+    padding: 12px;
+  }
+}
+@media print {
+  #qrPrintArea .qr-label {
+    break-inside: avoid;
+    page-break-inside: avoid;
+    overflow-wrap: anywhere;
+  }
+  #qrPrintArea img {
+    width: 28mm;
+    height: 28mm;
+    margin: 5mm auto;
+  }
+}
