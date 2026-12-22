@@ -157,8 +157,19 @@ dialog {
 dialog::backdrop {
   background: #0c2e4ebb;
 }
+#stopCamera, #svMessage {
+  scroll-margin-top: 8px;
+}
+#positionHint {
+  display: block;
+  margin: -6px 0 14px;
+  color: #425674;
+}
 #svReader {
+  margin-inline: auto;
   width: 100%;
+  max-width: 42vh;
+  max-width: 42svh;
   overflow: hidden;
 }
 #svReader video {
