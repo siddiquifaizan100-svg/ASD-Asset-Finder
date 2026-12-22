@@ -354,7 +354,7 @@
         }
       }
     </style>
-    <link rel="stylesheet" href="survey.css" />
+    <link rel="stylesheet" href="survey.css?v=1.1.1" />
   </head>
 
   <body>
@@ -656,8 +656,12 @@
               ><input
                 id="svPosition"
                 required
-                placeholder="Main Door / Light 01"
-              /><label for="svCondition">Condition</label
+                placeholder="e.g. First unit left of roof access door"
+                aria-describedby="positionHint"
+              />
+              <small id="positionHint">Describe the fixed spot so another technician can find it.</small>
+              <div id="equipmentTag"></div>
+              <label for="svCondition">Condition</label
               ><select id="svCondition" required>
                 <option value="unknown">Unknown</option>
                 <option value="good">Good</option>
@@ -830,7 +834,7 @@
     <script src="js/app.js"></script>
     <script src="js/core.js"></script>
     <script src="js/qr.js"></script>
-    <script src="js/survey.js"></script>
+    <script src="js/survey.js?v=1.1.1"></script>
     <script src="js/register.js"></script>
     <script src="js/masters.js"></script>
     <script>
