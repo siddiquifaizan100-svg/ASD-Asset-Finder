@@ -5,7 +5,13 @@ let svTag = null,
   svBusy = false,
   svExisting = null;
 const svMsg = (t) => (qel("svMessage").textContent = t);
+let cameraResize;
+function stopCameraResize() {
+  cameraResize?.disconnect();
+  cameraResize = null;
+}
 async function svStop() {
+  stopCameraResize();
   qel("stopCamera").hidden = true;
   const scanner = svScanner;
   svScanner = null;
@@ -83,6 +89,7 @@ function resetSurvey() {
   qel("svForm").reset();
   qel("svForm").hidden = true;
   qel("svDetails").replaceChildren();
+  qel("equipmentTag")?.replaceChildren();
   qel("specRows").replaceChildren();
   qel("nextScan").hidden = true;
   qel("reconcile").hidden = true;
@@ -107,8 +114,8 @@ function openSurvey(scan, uid = "") {
   qel("surveySection").hidden = false;
   qel("svUid").value = uid;
   svMsg("Scan a printed sticker or enter its ID.");
-  qel("svUid").scrollIntoView({ block: "center" });
   if (scan) return svCamera();
+  qel("svUid").scrollIntoView({ block: "center" });
   if (uid) return svLookup();
   qel("svUid").focus();
 }
@@ -126,6 +133,16 @@ async function svCamera() {
     const scanner = new Html5Qrcode("svReader");
     svScanner = scanner;
     qel("stopCamera").hidden = false;
+    // The video gains its height after permission and camera startup.
+    const revealCamera = () => {
+      if (svScanner === scanner && version === svVersion)
+        qel("stopCamera").scrollIntoView({ block: "start", behavior: "instant" });
+    };
+    revealCamera();
+    if (typeof ResizeObserver !== "undefined") {
+      cameraResize = new ResizeObserver(revealCamera);
+      cameraResize.observe(qel("svReader"));
+    }
     cameraTask = scanner.start(
       { facingMode: "environment" },
       {
@@ -140,12 +157,14 @@ async function svCamera() {
         await svStop();
         if (version === svVersion) {
           qel("svUid").value = decoded;
+          qel("svMessage").scrollIntoView({ block: "start" });
           svLookup();
         }
       },
       () => {},
     );
     await cameraTask;
+    requestAnimationFrame(revealCamera);
     if (svScanner !== scanner) {
       try {
         await scanner.stop();
@@ -155,7 +174,9 @@ async function svCamera() {
   } catch {
     if (version === svVersion) {
       svScanner = null;
+      stopCameraResize();
       qel("stopCamera").hidden = true;
+      qel("svUid").scrollIntoView({ block: "center" });
       svMsg("Camera unavailable. Check permissions or enter the ID manually.");
     }
   } finally {
@@ -199,18 +220,26 @@ window.addEventListener("beforeunload", (e) => {
 window.addEventListener("pagehide", () => svStop());
 function specRow(key = "", value = "", fixed = false) {
   const row = document.createElement("div");
+  if (fixed) {
+    const tag = key.trim().toLowerCase() === "existing equipment tag";
+    row.dataset.specKey = key.trim();
+    const root = tag && qel("equipmentTag");
+    (root || qel("specRows")).append(row);
+    const input = field(row, key);
+    input.value = value;
+    if (tag) input.placeholder = "Copy the old label, e.g. PAC-07";
+    return;
+  }
   row.className = "qr-controls";
   qel("specRows").append(row);
   const k = field(row, "Specification"),
     v = field(row, "Value and unit");
   k.value = key;
-  k.readOnly = fixed;
   v.value = value;
-  if (!fixed)
-    rvButton(row, "Remove", () => {
-      row.remove();
-      dirty = true;
-    });
+  rvButton(row, "Remove", () => {
+    row.remove();
+    dirty = true;
+  });
 }
 function specs() {
   const old = svExisting?.specifications ?? {};
@@ -218,10 +247,10 @@ function specs() {
     throw Error("Existing specifications need supervisor review.");
   const data = Object.create(null),
     seen = new Set();
-  for (const row of qel("specRows").children) {
-    const [k, v] = row.querySelectorAll("input"),
-      key = k.value.trim(),
-      value = v.value.trim();
+  for (const row of document.querySelectorAll("#equipmentTag > div, #specRows > div")) {
+    const [first, second] = row.querySelectorAll("input"),
+      key = row.dataset.specKey ?? first.value.trim(),
+      value = (second ?? first).value.trim();
     if (!value && !key) continue;
     if (
       !key ||
