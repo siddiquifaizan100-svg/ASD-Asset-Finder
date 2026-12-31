@@ -104,7 +104,7 @@ function photoButton(root, path) {
   });
 }
 const assetQuery =
-  "id,approval_status,asset_position,asset_condition,asset_status,brand,model,manufacturer_serial_number,installation_date,warranty_expiry_date,surveyed_by,surveyed_at,system_id,survey_notes,verification_notes,specifications,photo_path,tag:hsms_asset_tags!inner(asset_uid,building_id,asset_category_id),location:hsms_locations!inner(location_code,location_name,building_id,floor_code,approval_status,is_active)";
+  "id,approval_status,asset_position,asset_condition,asset_status,brand,model,manufacturer_serial_number,installation_date,warranty_expiry_date,surveyed_by,surveyed_at,system_id,survey_notes,verification_notes,specifications,photo_path,tag:hsms_asset_tags!inner(asset_uid,building_id,asset_category_id),location:hsms_locations!inner(id,location_code,location_name,building_id,floor_code,approval_status,is_active)";
 function assetCard(root, a, review = false) {
   const card = document.createElement("article");
   root.append(card);
@@ -112,6 +112,14 @@ function assetCard(root, a, review = false) {
   const cat = arCategories.find((x) => x.id === a.tag.asset_category_id),
     b = arBuildings.find((x) => x.id === a.location.building_id);
   const here = a.location;
+  const missing = [];
+  function detail(name, value) {
+    if (value == null || String(value).trim() === "") {
+      missing.push(name);
+      return;
+    }
+    rvText(card, name, typeof value === "object" ? JSON.stringify(value) : value);
+  }
   for (const [name, value] of Object.entries({
     Approval: a.approval_status,
     "Review notes": a.verification_notes,
@@ -132,14 +140,26 @@ function assetCard(root, a, review = false) {
     Surveyed: new Date(a.surveyed_at).toLocaleString(),
     Notes: a.survey_notes,
   }))
-    if (value != null) rvText(card, name, value);
-  for (const [key, value] of Object.entries(a.specifications || {}))
-    rvText(
-      card,
-      key,
-      typeof value === "object" ? JSON.stringify(value) : value,
-    );
+    if (name !== "Review notes" || value?.trim()) detail(name, value);
+  const saved = Object.entries(a.specifications || {});
+  const recorded = new Set(saved.map(([key]) => key.trim().toLowerCase()));
+  for (const [key, value] of saved) detail(key, value);
+  if (cat) {
+    for (const key of surveyKeys(cat, a)) {
+      const normalized = key.trim().toLowerCase();
+      if (!recorded.has(normalized)) missing.push(key);
+      recorded.add(normalized);
+    }
+  } else textNode(card, "p", "Category unavailable. Some missing fields may not be shown.");
   if (a.photo_path) photoButton(card, a.photo_path);
+  else missing.push("Photo");
+  if (missing.length) {
+    const group = document.createElement("details");
+    group.open = review;
+    textNode(group, "summary", "Not recorded (" + missing.length + ") · current survey fields");
+    for (const key of missing) rvText(group, key, "Not recorded");
+    card.append(group);
+  }
   if (review) {
     rvText(card, "Surveyor", a.surveyorLabel || "Unavailable");
     const allowed =
@@ -152,7 +172,10 @@ function assetCard(root, a, review = false) {
         "p",
         "Review the location or reject for correction before approval.",
       );
-      rvButton(card, "Review locations", () => reviewOpen("location"));
+      if (here.is_active && here.approval_status === "pending" &&
+          here.building_id === a.tag.building_id && here.id && reviewAdmin()) {
+        decisionButtons(card, here, true, true, true);
+      } else rvButton(card, "Review locations", () => reviewOpen("location"));
     }
     decisionButtons(card, a, false, allowed);
   } else if (
@@ -161,6 +184,7 @@ function assetCard(root, a, review = false) {
     (reviewAdmin() || identity === a.surveyed_by)
   )
     rvButton(card, "Correct survey", () => openSurvey(false, a.tag.asset_uid));
+  componentPanel(card, a);
   return card;
 }
 async function registerMasters(valid, includeRooms = true) {
@@ -169,7 +193,7 @@ async function registerMasters(valid, includeRooms = true) {
       "hsms_buildings?select=id,building_code,building_name&order=building_code,id",
     ),
     arAll(
-      "hsms_asset_categories?select=id,asset_code,category_name,asset_name&order=asset_code,id",
+      "hsms_asset_categories?select=id,asset_code,category_name,asset_name,survey_fields&order=asset_code,id",
     ),
     includeRooms
       ? arAll(
@@ -284,10 +308,11 @@ async function arLoad(page) {
     if (v === arVersion) qel("arMessage").textContent = e.message;
   }
 }
-function decisionButtons(card, a, loc, allowed) {
+function decisionButtons(card, a, loc, allowed, inline = false) {
   for (const decision of ["approved", "rejected"]) {
     const approve = decision === "approved";
-    rvButton(card, approve ? "Approve" : "Reject", () => {
+    if (inline && !approve) continue;
+    rvButton(card, inline ? "Approve location · " + a.location_code : approve ? "Approve" : "Reject", () => {
       let notes, name, ref;
       edit(
         (approve ? "Approve " : "Reject ") +
@@ -350,6 +375,9 @@ async function reviewLoad() {
   try {
     if (reviewMode === "master") return await masterRender(v);
     if (reviewMode === "progress") {
+      const report = document.createElement("article");
+      tools.append(report);
+      ifComponentsEnabled(report, () => rvButton(report,"Inventory by building and component",()=>inventoryReport(report)));
       const stats = await qrRpc("hsms_get_survey_progress");
       if (v !== reviewVersion) return;
       for (const [label, group] of [
@@ -391,11 +419,42 @@ async function reviewLoad() {
       rvButton(tools, "Add location", () => locationEditor("", "", reviewLoad));
       if (qrRole === "admin")
         rvButton(tools, "Manage / transfer locations", locationAdminOpen);
+      const [locations, buildings] = await Promise.all([
+        arAll("hsms_locations?select=*&approval_status=in.(pending,rejected)&order=location_code,id"),
+        arAll("hsms_buildings?select=id,building_code&order=building_code,id")
+      ]);
+      if (v !== reviewVersion) return;
+      const search = field(tools,"Search location code or name","search");
+      const building = field(tools,"Building","select"), floor = field(tools,"Floor","select");
+      building.add(new Option("All buildings",""));
+      floor.add(new Option("All floors",""));
+      for (const b of buildings) building.add(new Option(b.building_code,b.id));
+      for (const code of [...new Set(locations.map(x=>x.floor_code))].sort()) floor.add(new Option(code,code));
+      function renderLocations(page = 0) {
+        const query = search.value.trim().toLowerCase();
+        const matches = locations.filter(a =>
+          (!building.value || building.value === String(a.building_id)) &&
+          (!floor.value || floor.value === a.floor_code) &&
+          (a.location_code+" "+a.location_name).toLowerCase().includes(query));
+        root.replaceChildren();
+        msg.textContent = matches.length + " locations · Page " + (page+1);
+        for (const a of matches.slice(page*50,page*50+50)) {
+      const card = document.createElement("article");
+      root.append(card);
+      textNode(card, "h3", a.location_code);
+      rvText(card, "Location", a.location_name);
+      rvText(card, "Status", a.approval_status);
+      rvText(card, "Notes", a.verification_notes);
+      if (reviewAdmin()) decisionButtons(card, a, true, a.is_active);
+    }
+        rvButton(root,"Previous",()=>renderLocations(page-1)).disabled = !page;
+        rvButton(root,"Next",()=>renderLocations(page+1)).disabled = (page+1)*50 >= matches.length;
+      }
+      search.oninput = building.onchange = floor.onchange = () => renderLocations();
+      return renderLocations();
     } else if (!(await registerMasters(() => v === reviewVersion, false)))
       return;
-    const path = loc
-      ? "hsms_locations?select=*&approval_status=in.(pending,rejected)&order=location_code,id"
-      : "hsms_asset_register?select=" +
+    const path = "hsms_asset_register?select=" +
         assetQuery +
         "&approval_status=eq.pending&order=surveyed_at,id";
     const rows = await getRows(path + "&limit=51&offset=" + reviewPage * 50);
@@ -420,13 +479,6 @@ async function reviewLoad() {
         assetCard(root, a, true);
         continue;
       }
-      const card = document.createElement("article");
-      root.append(card);
-      textNode(card, "h3", a.location_code);
-      rvText(card, "Location", a.location_name);
-      rvText(card, "Status", a.approval_status);
-      rvText(card, "Notes", a.verification_notes);
-      if (reviewAdmin()) decisionButtons(card, a, true, a.is_active);
     }
     rvButton(root, "Previous", () => {
       reviewPage--;
