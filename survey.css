@@ -227,3 +227,15 @@ dialog::backdrop {
     margin: 5mm auto;
   }
 }
+article details, #svDetails details {
+  margin: .75rem 0;
+  padding: .75rem;
+  background: #f1f6fa;
+  border-radius: .6rem;
+  overflow-wrap: anywhere;
+}
+article summary, #svDetails summary {
+  cursor: pointer;
+  font-weight: 700;
+  color: #103e66;
+}

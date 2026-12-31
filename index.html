@@ -354,7 +354,7 @@
         }
       }
     </style>
-    <link rel="stylesheet" href="survey.css?v=1.1.1" />
+    <link rel="stylesheet" href="survey.css?v=1.2" />
   </head>
 
   <body>
@@ -647,7 +647,8 @@
                 type="search"
                 placeholder="Room code or name"
               /><label for="svLocation">Room / Location</label
-              ><select id="svLocation" required></select
+              ><select id="svLocation" required aria-describedby="roomHint"></select
+              ><small id="roomHint" role="status"></small
               ><button id="missing" type="button" onclick="svAddMissing()">
                 Add missing location</button
               ><label for="svSystem">System / Service</label
@@ -811,7 +812,7 @@
         </section>
       </div>
 
-      <div class="footer">ASD MEP Asset Management</div>
+      <div class="footer">ASD MEP Asset Management · 1.2</div>
     </div>
 
     <dialog id="editor">
@@ -834,8 +835,9 @@
     <script src="js/app.js"></script>
     <script src="js/core.js"></script>
     <script src="js/qr.js"></script>
-    <script src="js/survey.js?v=1.1.1"></script>
-    <script src="js/register.js"></script>
+    <script src="js/components.js?v=1.2"></script>
+    <script src="js/survey.js?v=1.2"></script>
+    <script src="js/register.js?v=1.2"></script>
     <script src="js/masters.js"></script>
     <script>
       initializeApp();

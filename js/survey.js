@@ -87,6 +87,7 @@ function resetSurvey() {
   clearPhoto();
   qel("svPosition").setCustomValidity("");
   qel("svForm").reset();
+  filterRooms();
   qel("svForm").hidden = true;
   qel("svDetails").replaceChildren();
   qel("equipmentTag")?.replaceChildren();
@@ -264,6 +265,15 @@ function specs() {
   }
   return { ...old, ...data };
 }
+function surveyKeys(category, existing) {
+  const keys = [...(category.survey_fields || [])];
+  const previous = Object.keys(existing?.specifications || {});
+  if (["PAC", "AHU"].includes(category.asset_code) &&
+      ![...keys, ...previous].some(k => /belt.*size|size.*belt/i.test(k)))
+    keys.push("Fan Motor Belt Size");
+  return keys;
+}
+let roomStatus = "";
 function filterRooms(selected = "") {
   const query = qel("roomSearch").value.trim().toLowerCase();
   const el = qel("svLocation");
@@ -277,12 +287,23 @@ function filterRooms(selected = "") {
     if (name.toLowerCase().includes(query)) el.add(new Option(name, l.id));
   }
   if (selected) el.value = selected;
+  const hint = qel("roomHint");
+  if (!hint) return;
+  const floor = qel("svFloor").value;
+  hint.textContent = !floor ? "Select a floor first." :
+    roomStatus || (el.options.length > 1 ? "" :
+      query ? "Clear the search to see all locations." :
+      selected ? "Location unavailable. Check with your supervisor before adding another." :
+      "No locations listed. Use Add missing location for the installation area" +
+      (floor === "RF" ? " (e.g. Rooftop Plant Area)." : "."));
+
 }
 async function rooms(selected = "") {
   const floor = qel("svFloor").value,
     version = ++roomVersion;
   qel("roomSearch").value = "";
   svLocations = [];
+  roomStatus = "Loading locations…";
   filterRooms();
   if (!floor || !svTag) return;
   saveMsg("Loading rooms…");
@@ -295,6 +316,7 @@ async function rooms(selected = "") {
         "&is_active=eq.true&approval_status=in.(pending,approved)&order=location_code,id",
     );
     if (version !== roomVersion) return;
+    roomStatus = "";
     svLocations = rows;
     filterRooms(selected);
     saveMsg(
@@ -303,7 +325,10 @@ async function rooms(selected = "") {
         : "",
     );
   } catch (e) {
-    if (version === roomVersion) saveMsg(e.message);
+    if (version !== roomVersion) return;
+    roomStatus = "Could not load locations. Select the floor again to retry before adding a location.";
+    filterRooms();
+    saveMsg(e.message);
   }
 }
 qel("svFloor").onchange = () => rooms();
@@ -372,6 +397,7 @@ async function svLookup() {
             ? "Only the original surveyor or a supervisor can correct this entry."
             : "Already registered. No new entry required.",
         );
+        componentPanel(qel("svDetails"), {...existing,tag});
         qel("nextScan").hidden = false;
         return;
       }
@@ -416,7 +442,7 @@ async function svLookup() {
       building.building_code + " · " + building.building_name;
     rvText(qel("svDetails"), "Asset", labelOf(category));
     rvText(qel("svDetails"), "Tagging method", category.tagging_method);
-    for (const key of category.survey_fields || []) {
+    for (const key of surveyKeys(category, existing)) {
       const value = existing?.specifications?.[key];
       if (value == null || typeof value === "string")
         specRow(key, value || "", true);
